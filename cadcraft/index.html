@@ -6,9 +6,9 @@
   <title>CADCraft</title>
   
 <script type="module">
-import init, * as bindings from './cadcraft-web-27a7a790f7ddccc3.js';
+import init, * as bindings from './cadcraft-web-ae711302b83fbcbc.js';
 
-const wasm = await init({ module_or_path: './cadcraft-web-b63fd5ce0bf6569d_bg.wasm' });
+const wasm = await init({ module_or_path: './cadcraft-web-fb440907d98f9ce8_bg.wasm' });
 
 
 window.wasmBindings = bindings;
@@ -23,7 +23,7 @@ dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
     #cadcraft_loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
       color: #b8b8b8; font: 14px system-ui, sans-serif; pointer-events: none; }
   </style>
-<link rel="modulepreload" href="./cadcraft-web-27a7a790f7ddccc3.js" crossorigin="anonymous" integrity="sha384-qRXr4Tvxay2RngXufAglNGmInYEK1GIEc6v4Pc/ZiG9TN7+HJLMloWOlGR3hOGzu"><link rel="modulepreload" href="./snippets/eframe-d31a8450ea12dfc1/inline0.js" crossorigin="anonymous" integrity="sha384-uPZQ72BwgZ4v7Km6+UIFbkDDlt7ShGEsAVEHVN/+wZSGFhItJZB83iKMFQXauTSs"><link rel="preload" href="./cadcraft-web-b63fd5ce0bf6569d_bg.wasm" crossorigin="anonymous" integrity="sha384-NhhlnvF6aNqXq+9KReAKqNx7t37nBiL+yHuscAzurfI1WEcXpCg5i65LH2qROlMO" as="fetch" type="application/wasm"></head>
+<link rel="modulepreload" href="./cadcraft-web-ae711302b83fbcbc.js" crossorigin="anonymous" integrity="sha384-h/+4R5mKEF3RhATeHjcZ3HvaH1yTZcoHznR5MmMXrmiiA/OZz8IgWygnQbZ7SwDB"><link rel="modulepreload" href="./snippets/eframe-d31a8450ea12dfc1/inline0.js" crossorigin="anonymous" integrity="sha384-uPZQ72BwgZ4v7Km6+UIFbkDDlt7ShGEsAVEHVN/+wZSGFhItJZB83iKMFQXauTSs"><link rel="preload" href="./cadcraft-web-fb440907d98f9ce8_bg.wasm" crossorigin="anonymous" integrity="sha384-eVFJkVX6yKJneJNc+79iIU9EsWvDZ3PMv5Vjt6HAulN7tVg1u3ToKQ7kc6g2H/Rl" as="fetch" type="application/wasm"></head>
 <body>
   <canvas id="cadcraft_canvas"></canvas>
   <div id="cadcraft_loading">Loading CADCraft&hellip;</div>
