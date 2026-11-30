@@ -213,11 +213,14 @@ const globalsBlock = `
         // Poll the AtomicBool until the eframe loop sets it.
         poll_fn(|_cx: &mut Context<'_>| {
             if done.load(Ordering::Relaxed) {
+                // result slot holds Result<Value, String> (CadApp::run returns Value),
+                // but this fn returns Result<String, String> — serialize Value→JSON string.
                 let r = result
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .take()
-                    .unwrap_or(Err("command produced no result".into()));
+                    .unwrap_or(Err("command produced no result".into()))
+                    .map(|v| serde_json::to_string(&v).unwrap_or_else(|_| "{}".into()));
                 Poll::Ready(r)
             } else {
                 Poll::Pending
