@@ -48,6 +48,21 @@ rsync -a --delete "${DRY[@]}" \
   --exclude '*.br' \
   "$REPO_ROOT/lightcraft/" "$LC_DEST/"
 
+# CADCraft：CI（deploy-cadcraft.yml）构建带 AI Bridge 的 wasm 提交到 cadcraft/，
+# 这里同步到 /var/www/cadcraft。wasm 较大（~46MB），nginx 侧 gzip/br 由 _headers 或
+# nginx 配置管，这里只管同步文件。cadcraft 是纯 wasm 应用，没有 ai-widget.js 注入。
+CAD_DEST=/var/www/cadcraft
+if [ -d "$REPO_ROOT/cadcraft" ]; then
+  say "== 同步 CADCraft → $CAD_DEST =="
+  rsync -a --delete "${DRY[@]}" \
+    --exclude '.DS_Store' \
+    --exclude '*.gz' \
+    --exclude '*.br' \
+    "$REPO_ROOT/cadcraft/" "$CAD_DEST/"
+else
+  say "== 跳过 CADCraft（仓库里还没有 cadcraft/ 产物）=="
+fi
+
 say "== 同步 ai-widget.js（两份副本）=="
 if [ ${#DRY[@]} -eq 0 ]; then
   install -m 644 "$REPO_ROOT/ai-widget.js" "$PC_DEST/ai-widget.js"
