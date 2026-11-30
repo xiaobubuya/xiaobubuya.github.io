@@ -1,0 +1,176 @@
+name: Deploy CADCraft (build WASM with AI Bridge → commit to repo)
+
+# 与 deploy-apps.yml 的 build-wasm job 同一套路，专为 CADCraft：
+#   checkout storytold/cadcraft → checkout deploy 仓拿脚本 →
+#   装 Rust stable + wasm32-unknown-unknown + Trunk → 打命令桥补丁 →
+#   trunk build --release → 把产物提交回 xiaobubuya.github.io 的 cadcraft/
+#
+# 与 deploy-apps.yml 的差异（详见 CI-NOTES.md）：
+#   1. 只 workflow_dispatch 手动触发，**没有 cron / push**（避免频繁跑）。
+#   2. 没有第二个 deploy-web-apps job（CADCraft 不掺 LightCraft）。
+#   3. 没有 ai-widget.js 注入、没有 photocraft-build.lock 指纹锁
+#      —— 那些都是 PhotoCraft 专属，这里不碰。
+#   4. 命令桥补丁脚本 apply-bridge-cad.js 当前可能还没合入 deploy 仓，
+#      用 `if [ -f ... ]` 容错跳过；脚本到位后无需改本文件。
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: 'CADCraft source commit SHA to build (optional, defaults to upstream main)'
+        required: false
+        default: 'main'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy-cadcraft-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-wasm:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout CADCraft source
+        uses: actions/checkout@v4
+        with:
+          repository: storytold/cadcraft
+          ref: ${{ github.event.inputs.commit || 'main' }}
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Checkout deploy repo for scripts
+        uses: actions/checkout@v4
+        with:
+          repository: xiaobubuya/xiaobubuya.github.io
+          path: deploy-repo
+          fetch-depth: 1
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install Trunk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: trunk
+
+      - name: Apply AI Bridge modifications (CADCraft)
+        run: |
+          set -uo pipefail
+          echo "=== Applying CADCraft AI Bridge modifications ==="
+          if [ -f deploy-repo/apply-bridge-cad.js ]; then
+            node deploy-repo/apply-bridge-cad.js
+            echo ""
+            echo "=== Verifying modifications (best-effort) ==="
+            grep -n "execute_command\|COMMAND_QUEUE\|SESSION_READY\|request_repaint" \
+              apps/cadcraft-web/src/web.rs || echo "(bridge symbols not found in web.rs — check apply-bridge-cad.js target file)"
+          else
+            echo "::warning::deploy-repo/apply-bridge-cad.js 不存在，跳过命令桥补丁（构建的是无桥原生 CADCraft）"
+            echo "把 apply-bridge-cad.js 提交到 xiaobubuya.github.io 仓库根目录后重跑即可生效。"
+          fi
+
+      - name: Build WASM with Trunk
+        working-directory: apps/cadcraft-web
+        run: |
+          echo "Building CADCraft WASM..."
+          trunk build --release
+          echo ""
+          echo "=== Build artifacts ==="
+          find . -name '*.wasm' -o -name '*.wasm.br' -o -name '*boot*' -o -name '*.js.br' 2>/dev/null
+          echo ""
+          echo "=== Checking dist/web ==="
+          ls -la ../../dist/web/ 2>/dev/null || echo "dist/web not found at ../../"
+          ls -la dist/ 2>/dev/null || echo "dist/ not found at apps/cadcraft-web/"
+
+      - name: Find output directory
+        id: find_output
+        run: |
+          echo "=== Locating build output ==="
+          # Trunk.toml: dist = "../../dist/web"，相对 apps/cadcraft-web
+          WASM_DIR=$(find . -path '*/dist/web' -type d | head -1)
+          if [ -z "$WASM_DIR" ]; then
+            WASM_DIR=$(find . -name '*.wasm' -exec dirname {} \; | head -1)
+          fi
+          if [ -z "$WASM_DIR" ]; then
+            echo "ERROR: Could not find WASM output directory"
+            find . -name '*.wasm' -o -name '*.wasm.br' 2>/dev/null
+            exit 1
+          fi
+          echo "WASM_DIR=$WASM_DIR" >> $GITHUB_OUTPUT
+          echo "Found output at: $WASM_DIR"
+          ls -la "$WASM_DIR"
+
+      - name: Upload WASM artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cadcraft-wasm
+          path: |
+            ${{ steps.find_output.outputs.WASM_DIR }}/*
+          if-no-files-found: error
+
+      # ── 提交构建产物进 deploy 仓的 cadcraft/ ──
+      - name: Commit CADCraft build to repo
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "=== Committing build to xiaobubuya/xiaobubuya.github.io (cadcraft/) ==="
+
+          WASM_DIR="${{ steps.find_output.outputs.WASM_DIR }}"
+          WASM_DIR="${WASM_DIR#./}"
+
+          if [ -z "$WASM_DIR" ]; then
+            echo "ERROR: find_output step did not produce WASM_DIR"
+            find . -name '*.wasm' -o -name '*.wasm.br' 2>/dev/null
+            exit 1
+          fi
+
+          echo "WASM output at: $GITHUB_WORKSPACE/$WASM_DIR"
+          ls -la "$GITHUB_WORKSPACE/$WASM_DIR/"
+
+          git clone https://x-access-token:${GITHUB_TOKEN}@github.com/xiaobubuya/xiaobubuya.github.io.git ../deploy-repo
+          cd ../deploy-repo
+
+          git config --global user.email "actions@github.com"
+          git config --global user.name "GitHub Actions"
+
+          # 同步到最新 main，避免 base 过期导致 push non-fast-forward（与 deploy-apps.yml 同坑）。
+          # 只碰 cadcraft/，不会动 photocraft/ / lightcraft/。
+          git pull --rebase --autostash origin main || {
+            echo "::error::pull --rebase 失败，回滚并重置到最新 main"
+            git rebase --abort || true
+            git fetch origin main && git reset --hard origin/main
+          }
+
+          mkdir -p cadcraft
+
+          # 清掉旧哈希产物（Trunk 的 filehash=true 每次生成新文件名）
+          rm -f cadcraft/index.html
+          rm -f cadcraft/cadcraft-web-*.js
+          rm -f cadcraft/cadcraft-web-*.wasm
+          rm -f cadcraft/cadcraft-web-*.wasm.br
+          rm -rf cadcraft/snippets
+
+          # 整体复制产物目录（含 snippets/ 子目录 —— 漏了会线上 404 卡在 Loading）
+          cp -a "$GITHUB_WORKSPACE/$WASM_DIR"/. cadcraft/
+
+          echo "=== Deployed files ==="
+          ls -la cadcraft/
+
+          # cadcraft/ 若被 .gitignore 排除，-f 保证不被静默丢掉
+          git add -f cadcraft/
+
+          if git diff --cached --quiet; then
+            echo "nothing staged — 产物与 origin/main 相同，跳过提交"
+            git status --short --ignored -- cadcraft/
+            echo "=== No changes (identical artifacts) ==="
+            exit 0
+          fi
+
+          git commit -m "chore: update CADCraft WASM with AI Bridge (run #${GITHUB_RUN_NUMBER})"
+          git push
+          echo "=== CADCraft build committed ==="
